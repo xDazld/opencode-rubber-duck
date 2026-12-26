@@ -1,0 +1,22 @@
+{
+  "name": "opencode-rubber-duck",
+  "version": "0.1.0",
+  "description": "GitHub Copilot's Rubber Duck critic agent, /rubber-duck command, auto-invocation guidance, and complementary critic model selection for OpenCode.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "^2.6.7"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
