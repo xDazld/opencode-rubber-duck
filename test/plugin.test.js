@@ -29,12 +29,13 @@ function model(providerID, id, overrides = {}) {
   }
 }
 
-const GPT = model("openai", "gpt-6.1-sol", { family: "gpt" })
-const CLAUDE = model("anthropic", "claude-sonnet-5-5", {
+const PROVIDER = "opencode-go"
+const GPT = model(PROVIDER, "gpt-6.1-sol", { family: "gpt" })
+const CLAUDE = model(PROVIDER, "claude-sonnet-5-5", {
   family: "claude",
   cost: [{ input: 3, output: 12 }],
 })
-const GEMINI = model("google", "gemini-3-pro", { family: "gemini" })
+const GEMINI = model(PROVIDER, "gemini-3-pro", { family: "gemini" })
 const DEFAULT_MODELS = [GPT, CLAUDE, GEMINI]
 
 function createMockContext(options, { sessions, models = DEFAULT_MODELS, defaultModel = GPT } = {}) {
@@ -47,11 +48,11 @@ function createMockContext(options, { sessions, models = DEFAULT_MODELS, default
     transforms: [],
   }
   const sessionMap = sessions ?? {
-    main: { id: "main", model: { providerID: "openai", id: "gpt-6.1-sol" } },
+    main: { id: "main", model: { providerID: PROVIDER, id: "gpt-6.1-sol" } },
     child: {
       id: "child",
       parentID: "main",
-      model: { providerID: "openai", id: "gpt-6.1-sol" },
+      model: { providerID: PROVIDER, id: "gpt-6.1-sol" },
     },
   }
 
@@ -332,7 +333,7 @@ test("subagent tool hook selects an opposite-family critic model", async () => {
     sessionID: "main",
     input,
   })
-  assert.equal(input.model, "anthropic/claude-sonnet-5-5")
+  assert.equal(input.model, "opencode-go/claude-sonnet-5-5")
 })
 
 test("subagent tool hook honors an explicit model and ignores other agents and tools", async () => {
@@ -357,7 +358,7 @@ test("subagent tool hook uses Copilot's legacy task/agent_type shape too", async
   await setupRubberDuck(ctx)
   const input = { agent_type: RUBBER_DUCK_AGENT_ID, prompt: "x" }
   await calls.toolHooks.get("execute.before")({ tool: "task", sessionID: "main", input })
-  assert.equal(input.model, "anthropic/claude-sonnet-5-5")
+  assert.equal(input.model, "opencode-go/claude-sonnet-5-5")
 })
 
 test("subagent tool hook applies specific and inherit model strategies", async () => {
@@ -410,7 +411,7 @@ test("subagent tool hook reports catalog and critic errors", async () => {
 
 test("model.resolve fallback switches within the same provider and leaves cross-provider models alone", async () => {
   {
-    const sameProviderClaude = model("openai", "claude-via-openai", { family: "claude" })
+    const sameProviderClaude = model(PROVIDER, "claude-via-opencode-go", { family: "claude" })
     const { ctx, calls } = createMockContext(undefined, {
       models: [GPT, sameProviderClaude, CLAUDE],
     })
@@ -419,22 +420,25 @@ test("model.resolve fallback switches within the same provider and leaves cross-
       sessionID: "child",
       agent: RUBBER_DUCK_AGENT_ID,
       kind: "primary",
-      model: { providerID: "openai", id: "gpt-6.1-sol" },
+      model: { providerID: PROVIDER, id: "gpt-6.1-sol" },
     }
     await calls.sessionHooks.get("experimental.model.resolve")(event)
-    assert.deepEqual(event.model, { providerID: "openai", id: "claude-via-openai" })
+    assert.deepEqual(event.model, { providerID: PROVIDER, id: "claude-via-opencode-go" })
   }
   {
-    const { ctx, calls } = createMockContext(undefined)
+    const otherProviderClaude = model("anthropic", "claude-other", { family: "claude" })
+    const { ctx, calls } = createMockContext(undefined, {
+      models: [GPT, otherProviderClaude],
+    })
     await setupRubberDuck(ctx)
     const event = {
       sessionID: "child",
       agent: RUBBER_DUCK_AGENT_ID,
       kind: "primary",
-      model: { providerID: "openai", id: "gpt-6.1-sol" },
+      model: { providerID: PROVIDER, id: "gpt-6.1-sol" },
     }
     await calls.sessionHooks.get("experimental.model.resolve")(event)
-    assert.deepEqual(event.model, { providerID: "openai", id: "gpt-6.1-sol" })
+    assert.deepEqual(event.model, { providerID: PROVIDER, id: "gpt-6.1-sol" })
   }
   {
     const { ctx, calls } = createMockContext(undefined)
@@ -443,9 +447,9 @@ test("model.resolve fallback switches within the same provider and leaves cross-
       sessionID: "child",
       agent: RUBBER_DUCK_AGENT_ID,
       kind: "primary",
-      model: { providerID: "anthropic", id: "claude-opus-4.7" },
+      model: { providerID: PROVIDER, id: "claude-opus-4.7" },
     }
     await calls.sessionHooks.get("experimental.model.resolve")(alreadyClaude)
-    assert.deepEqual(alreadyClaude.model, { providerID: "anthropic", id: "claude-opus-4.7" })
+    assert.deepEqual(alreadyClaude.model, { providerID: PROVIDER, id: "claude-opus-4.7" })
   }
 })

@@ -3,9 +3,10 @@
  *
  * Copilot's rubber-duck uses a "complementary" critic model from a different
  * model family than the session model (GPT sessions get Claude, Claude sessions
- * get GPT, and other families get a supported GPT or Claude critic). Selection
- * is deterministic and prefers a similarly priced model when the catalog
- * exposes prices.
+ * get GPT, and other families get a supported GPT or Claude critic). This port
+ * selects the critic from the session model's own provider so the session's
+ * provider credentials are used. Selection is deterministic and prefers a
+ * similarly priced model when the catalog exposes prices.
  */
 
 export const CRITIC_FAMILIES = Object.freeze(["gpt", "claude"])
@@ -194,8 +195,10 @@ export function selectComplementaryModel(sessionModel, modelCatalog) {
   const targetFamilies = complementaryFamilies(parentFamily)
   const parentKey = modelKey(parent)
 
+  const parentProviderID = typeof parent.providerID === "string" ? parent.providerID : undefined
   const candidates = models.filter((model) => {
     if (!isUsableModel(model)) return false
+    if (parentProviderID && model.providerID !== parentProviderID) return false
     const family = classifyModelFamily(model)
     if (!targetFamilies.includes(family)) return false
     if (parentKey && modelKey(model) === parentKey) return false

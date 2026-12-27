@@ -17,7 +17,7 @@ It was reconstructed from:
 - **`rubber-duck` subagent** with Copilot's exact critique prompt, description, and blocking/non-blocking/suggestion feedback structure.
 - **`/rubber-duck` slash command** that asks the main agent to delegate an independent critique to the rubber-duck subagent, forwarding any additional instructions verbatim (including multiline text).
 - **Auto-invocation guidance** injected into the main agent's system prompt. `autoInvoke` defaults to `true`, so the main agent is told to consult the rubber duck proactively at key milestones (especially after planning and before implementing). When it is off, the selective guidance is used instead.
-- **Complementary critic model selection**, matching Copilot's default for rubber-duck: opposite model family (GPT sessions get Claude, Claude sessions get GPT, other families get a supported GPT or Claude critic). Selection is deterministic and prefers a similarly priced model. It can be configured to inherit the session model or use a specific model instead.
+- **Complementary critic model selection**, matching Copilot's default for rubber-duck: opposite model family (GPT sessions get Claude, Claude sessions get GPT, other families get a supported GPT or Claude critic) chosen from the session model's own provider so the session provider's credentials are used. Selection is deterministic and prefers a similarly priced model. It can be configured to inherit the session model or use a specific model instead.
 - **Copilot-compatible availability errors**, including warnings for child/subagent sessions, missing critic models, an unloaded model catalog, and a disabled subagent.
 
 ## Install
@@ -118,17 +118,20 @@ When the strategy is `complementary` (the default), the plugin:
 
 1. Finds the current session model from the session, falling back to OpenCode's default model.
 2. Classifies model families from `family`, `name`, `id`, and `providerID` (GPT/OpenAI, Claude/Anthropic, Gemini/Google, Grok, Mistral, Llama, DeepSeek, Qwen, and so on).
-3. Chooses an opposite-family critic:
+3. Chooses an opposite-family critic **from that same provider**:
    - GPT session → Claude critic
    - Claude session → GPT critic
    - Any other session family → GPT or Claude critic
+   - Models from other providers are never selected for the complementary strategy.
 4. Skips disabled, non-chat, non-tool-capable models; prefers active models, then the model closest in price to the session model, then the newest release.
 
-The critic model is applied through the `subagent` tool's `model` input, so it works even when the critic is on a different provider. An `experimental.model.resolve` hook is also registered as a fallback for rubber-duck child sessions that are created outside that tool path; OpenCode's resolve hook can only switch within the selected model's provider.
+The critic model is applied through the `subagent` tool's `model` input. An `experimental.model.resolve` hook is also registered as a fallback for rubber-duck child sessions that are created outside that tool path; OpenCode's resolve hook can only switch within the selected model's provider.
 
-If no suitable critic exists, `/rubber-duck` reports:
+If the session model's provider has no suitable GPT or Claude critic, `/rubber-duck` reports:
 
 > The current model has no supported critic model. Select another supported GPT or Claude model.
+
+In that case, configure a specific model from another provider with `"model": "provider/model"`, or use `"model": "inherit"` to keep the session model.
 
 ## Differences from Copilot CLI
 
@@ -136,6 +139,7 @@ If no suitable critic exists, `/rubber-duck` reports:
 - Copilot's `mode: "sync" | "background"` parameter has no OpenCode equivalent (OpenCode subagents always run in the background), so `mode` instructions were omitted.
 - Copilot's dynamic `/rubber-duck` command hiding is approximated by runtime validation inside the command, since OpenCode command transforms are global rather than per-session.
 - Copilot's `/subagents` interactive configuration screen and feature-flag rollout service are replaced by plugin options and live model-catalog inspection.
+- Complementary critic models are restricted to the session model's own provider so the provider credentials of the main session are reused. Use an explicit `model` option if you want a specific cross-provider critic.
 
 ## Tests
 
