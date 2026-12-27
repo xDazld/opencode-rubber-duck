@@ -33,7 +33,7 @@ This directory is a local OpenCode plugin package. Add it to `opencode.jsonc`:
 }
 ```
 
-Or load it from a project-local `.opencode/plugins/opencode-rubber-duck` directory. The package exports its server part from `src/index.js`.
+Or load it from a project-local `.opencode/plugins/opencode-rubber-duck` directory. The package is written in TypeScript for Bun and exports its server part from `src/index.ts`.
 
 ## Usage
 
@@ -141,10 +141,19 @@ In that case, configure a specific model from another provider with `"model": "p
 - Copilot's `/subagents` interactive configuration screen and feature-flag rollout service are replaced by plugin options and live model-catalog inspection.
 - Complementary critic models are restricted to the session model's own provider so the provider credentials of the main session are reused. Use an explicit `model` option if you want a specific cross-provider critic.
 
-## Tests
+## Development
+
+The project uses Bun and TypeScript. Install development dependencies with `bun install`, then run:
 
 ```sh
-npm test
+bun run typecheck
+bun test
 ```
 
-The test suite uses Node's built-in test runner and covers configuration normalization, model-family classification and complementary selection, agent/command registration, availability errors, system-prompt guidance, subagent tool model routing, and the model-resolution fallback.
+Or run both together:
+
+```sh
+bun run check
+```
+
+The test suite uses Bun's built-in test runner and covers configuration normalization, model-family classification and complementary selection, agent/command registration, availability errors, system-prompt guidance, subagent tool model routing, and the model-resolution fallback.

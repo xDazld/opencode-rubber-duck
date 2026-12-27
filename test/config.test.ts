@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import { test } from "bun:test"
 
-import { formatModelRef, normalizeConfig, parseModelRef } from "../src/config.js"
-import { RUBBER_DUCK_AGENT_ID } from "../src/constants.js"
+import { formatModelRef, normalizeConfig, parseModelRef } from "../src/config"
+import { RUBBER_DUCK_AGENT_ID } from "../src/constants"
 
 test("parseModelRef supports provider/model and provider/model#variant", () => {
   assert.deepEqual(parseModelRef("anthropic/claude-sonnet-5-5"), {

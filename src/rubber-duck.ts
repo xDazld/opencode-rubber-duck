@@ -1,3 +1,4 @@
+import type { Context } from "@opencode/plugin/promise/plugin"
 import {
   ADDITIONAL_INSTRUCTIONS_PREFIX,
   COLLABORATING_WITH_RUBBER_DUCK_AUTO,
@@ -12,8 +13,8 @@ import {
   RUBBER_DUCK_PROMPT,
   RUBBER_DUCK_REVIEW_GUIDANCE_AUTO,
   RUBBER_DUCK_REVIEW_GUIDANCE_SELECTIVE,
-} from "./constants.js"
-import { formatModelRef, normalizeConfig } from "./config.js"
+} from "./constants"
+import { formatModelRef, normalizeConfig } from "./config"
 import {
   CRITIC_FAMILIES,
   classifyModelFamily,
@@ -22,73 +23,63 @@ import {
   normalizeModelList,
   selectComplementaryModel,
   unwrapModel,
-} from "./models.js"
+} from "./models"
+import type { ModelLike, SessionLike } from "./types"
 
-/**
- * @param {any} value
- */
-function unwrapSession(value) {
+function unwrapSession(value: unknown): SessionLike | undefined {
   if (!value || typeof value !== "object") return undefined
-  if (value.data && typeof value.data === "object" && value.data.id) return value.data
-  return value
+  const record = value as Record<string, any>
+  if (record.data && typeof record.data === "object" && record.data.id) {
+    return record.data as SessionLike
+  }
+  return record as SessionLike
 }
 
-/**
- * @param {any} ctx
- * @param {string} sessionID
- */
-async function getSession(ctx, sessionID) {
+async function getSession(ctx: Context, sessionID: string): Promise<SessionLike | undefined> {
   return unwrapSession(await ctx.session.get({ sessionID }))
 }
 
-/**
- * @param {any} ctx
- */
-async function listModels(ctx) {
+async function listModels(ctx: Context): Promise<ModelLike[]> {
   return normalizeModelList(await ctx.model.list())
 }
 
-/**
- * Resolve the selected model for a session, falling back to the server default.
- *
- * @param {any} ctx
- * @param {any} session
- * @param {readonly any[]} [models]
- */
-async function getSessionModel(ctx, session, models) {
+/** Resolve the selected model for a session, falling back to the server default. */
+async function getSessionModel(
+  ctx: Context,
+  session: SessionLike | undefined,
+): Promise<ModelLike | undefined> {
   const selected = session?.model
-  if (selected && typeof selected === "object" && selected.providerID && (selected.id ?? selected.modelID)) {
-    return selected
+  if (
+    selected &&
+    typeof selected === "object" &&
+    selected.providerID &&
+    (selected.id ?? selected.modelID)
+  ) {
+    return selected as ModelLike
   }
   const fallback = unwrapModel(await ctx.model.default())
   if (!fallback) return undefined
   const id = fallback.id ?? fallback.modelID
   if (!fallback.providerID || !id) return undefined
-  return { ...fallback, id }
+  return { ...fallback, providerID: fallback.providerID, id }
 }
 
-/**
- * @param {any} input
- */
-function agentFromToolInput(input) {
+function agentFromToolInput(input: unknown): string | undefined {
   if (!input || typeof input !== "object") return undefined
-  return input.agent ?? input.agent_type ?? input.subagent_type
+  const record = input as Record<string, unknown>
+  const value = record.agent ?? record.agent_type ?? record.subagent_type
+  return typeof value === "string" ? value : undefined
 }
 
-/**
- * @param {string} tool
- */
-function isSubagentTool(tool) {
+function isSubagentTool(tool: string): boolean {
   return tool === "subagent" || tool === "task"
 }
 
 /**
  * Register the rubber-duck subagent, its `/rubber-duck` command, complementary
  * model selection, and auto-invocation guidance.
- *
- * @param {import("@opencode/plugin").Plugin.Context} ctx
  */
-export async function setupRubberDuck(ctx) {
+export async function setupRubberDuck(ctx: Context): Promise<void> {
   const config = normalizeConfig(ctx.options)
   if (!config.enabled) return
 
@@ -98,13 +89,13 @@ export async function setupRubberDuck(ctx) {
   if (!rubberDuckDisabled) {
     await ctx.agent.transform((editor) => {
       editor.update(RUBBER_DUCK_AGENT_ID, (agent) => {
-        agent.name = RUBBER_DUCK_AGENT_NAME
+        agent.name = RUBBER_DUCK_AGENT_NAME as typeof agent.name
         agent.description = RUBBER_DUCK_DESCRIPTION
         agent.mode = "subagent"
         agent.hidden = false
         agent.system = RUBBER_DUCK_PROMPT
         if (config.modelStrategy === "specific" && config.model) {
-          agent.model = config.model
+          agent.model = config.model as unknown as NonNullable<typeof agent.model>
         } else {
           // "complementary" is resolved per session in the tool and model hooks;
           // "inherit" deliberately leaves the model unset so OpenCode inherits the parent.
@@ -129,7 +120,7 @@ export async function setupRubberDuck(ctx) {
         const models = await listModels(ctx)
         if (models.length === 0) throw new Error(MESSAGES.catalogNotLoaded)
 
-        const sessionModel = await getSessionModel(ctx, session, models)
+        const sessionModel = await getSessionModel(ctx, session)
         if (config.modelStrategy === "complementary") {
           if (!selectComplementaryModel(sessionModel, models)) {
             throw new Error(MESSAGES.noSupportedCritic)
@@ -158,7 +149,7 @@ export async function setupRubberDuck(ctx) {
   await ctx.session.hook("context", async (event) => {
     if (event.agent === RUBBER_DUCK_AGENT_ID) return
 
-    let session
+    let session: SessionLike | undefined
     try {
       session = await getSession(ctx, event.sessionID)
     } catch {
@@ -166,7 +157,7 @@ export async function setupRubberDuck(ctx) {
     }
     if (!session || session.parentID) return
 
-    let models
+    let models: ModelLike[]
     try {
       models = await listModels(ctx)
     } catch {
@@ -174,7 +165,7 @@ export async function setupRubberDuck(ctx) {
     }
     if (models.length === 0) return
 
-    const sessionModel = await getSessionModel(ctx, session, models)
+    const sessionModel = await getSessionModel(ctx, session)
     if (config.modelStrategy === "complementary") {
       if (!selectComplementaryModel(sessionModel, models)) return
     } else if (config.modelStrategy === "specific") {
@@ -201,12 +192,12 @@ export async function setupRubberDuck(ctx) {
 
   // Choose the critic model when the main agent delegates through the built-in
   // subagent tool. The tool accepts an explicit `model` string, which lets us
-  // pick an opposite-family model even when it is on another provider.
+  // pick an opposite-family model from the session model's own provider.
   await ctx.tool.hook("execute.before", async (event) => {
     if (!isSubagentTool(event.tool)) return
-    const input = event.input
-    if (!input || typeof input !== "object") return
-    if (agentFromToolInput(input) !== RUBBER_DUCK_AGENT_ID) return
+    if (!event.input || typeof event.input !== "object") return
+    if (agentFromToolInput(event.input) !== RUBBER_DUCK_AGENT_ID) return
+    const input = event.input as Record<string, any>
     if (input.model) return
 
     if (config.modelStrategy === "specific") {
@@ -219,11 +210,11 @@ export async function setupRubberDuck(ctx) {
     if (models.length === 0) throw new Error(MESSAGES.catalogNotLoaded)
 
     const session = await getSession(ctx, event.sessionID)
-    const sessionModel = await getSessionModel(ctx, session, models)
+    const sessionModel = await getSessionModel(ctx, session)
     const critic = selectComplementaryModel(sessionModel, models)
     if (!critic) throw new Error(MESSAGES.noSupportedCritic)
     const criticId = critic.id ?? critic.modelID
-    input.model = formatModelRef({ providerID: critic.providerID, id: criticId })
+    input.model = formatModelRef({ providerID: critic.providerID!, id: criticId! })
   })
 
   // Fallback for rubber-duck requests that reach model resolution without the
@@ -233,7 +224,7 @@ export async function setupRubberDuck(ctx) {
     if (config.modelStrategy !== "complementary") return
     if (event.agent !== RUBBER_DUCK_AGENT_ID || event.kind !== "primary") return
 
-    let session
+    let session: SessionLike | undefined
     try {
       session = await getSession(ctx, event.sessionID)
     } catch {
@@ -241,7 +232,7 @@ export async function setupRubberDuck(ctx) {
     }
     if (!session?.parentID) return
 
-    let parent
+    let parent: SessionLike | undefined
     try {
       parent = await getSession(ctx, session.parentID)
     } catch {
@@ -249,7 +240,7 @@ export async function setupRubberDuck(ctx) {
     }
     if (!parent) return
 
-    let models
+    let models: ModelLike[]
     try {
       models = await listModels(ctx)
     } catch {
@@ -257,7 +248,7 @@ export async function setupRubberDuck(ctx) {
     }
     if (models.length === 0) return
 
-    const parentModel = await getSessionModel(ctx, parent, models)
+    const parentModel = await getSessionModel(ctx, parent)
     if (!parentModel) return
 
     const parentFamily = classifyModelFamily(findModelInfo(parentModel, models) ?? parentModel)
@@ -268,6 +259,6 @@ export async function setupRubberDuck(ctx) {
     if (!critic) return
     const criticId = critic.id ?? critic.modelID
     if (!criticId || critic.providerID !== event.model.providerID) return
-    event.model = { providerID: critic.providerID, id: criticId }
+    event.model = { providerID: critic.providerID, id: criticId } as typeof event.model
   })
 }

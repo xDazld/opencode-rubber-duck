@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import { test } from "bun:test"
 
 import {
   classifyModelFamily,
@@ -9,9 +9,9 @@ import {
   isCriticModel,
   normalizeModelList,
   selectComplementaryModel,
-} from "../src/models.js"
+} from "../src/models"
 
-function model(providerID, id, overrides = {}) {
+function model(providerID: string, id: string, overrides: Record<string, unknown> = {}) {
   return {
     id,
     modelID: id,
@@ -100,7 +100,7 @@ test("normalizeModelList unwraps API response shapes", () => {
 
 test("findModelInfo resolves a session model ref from the catalog", () => {
   const ref = { providerID: PROVIDER, id: "claude-sonnet-5-5" }
-  assert.equal(findModelInfo(ref, catalog).name, "claude-sonnet-5-5")
+  assert.equal(findModelInfo(ref, catalog)!.name, "claude-sonnet-5-5")
   assert.equal(findModelInfo({ providerID: "missing", id: "nope" }, catalog), undefined)
   assert.equal(findModelInfo(catalog[0], catalog), catalog[0])
 })
@@ -108,11 +108,13 @@ test("findModelInfo resolves a session model ref from the catalog", () => {
 test("selectComplementaryModel pairs GPT sessions with Claude and Claude sessions with GPT", () => {
   const gptSession = { providerID: PROVIDER, id: "gpt-6.1-sol" }
   const claude = selectComplementaryModel(gptSession, catalog)
+  assert.ok(claude)
   assert.equal(claude.providerID, PROVIDER)
   assert.equal(claude.id, "claude-sonnet-5-5")
 
   const claudeSession = { providerID: PROVIDER, id: "claude-sonnet-5-5" }
   const gpt = selectComplementaryModel(claudeSession, catalog)
+  assert.ok(gpt)
   assert.equal(gpt.providerID, PROVIDER)
   assert.equal(gpt.id, "gpt-6.1-sol")
 })
@@ -128,6 +130,7 @@ test("selectComplementaryModel gives other families a GPT or Claude critic and n
 test("selectComplementaryModel picks the critic from the session model's own provider", () => {
   const session = { providerID: PROVIDER, id: "gpt-6.1-sol" }
   const critic = selectComplementaryModel(session, catalog)
+  assert.ok(critic)
   assert.equal(critic.providerID, PROVIDER)
   assert.equal(critic.id, "claude-sonnet-5-5")
 })
@@ -147,6 +150,7 @@ test("selectComplementaryModel ignores a better-ranked critic from another provi
     }),
   ]
   const critic = selectComplementaryModel(session, models)
+  assert.ok(critic)
   assert.equal(critic.providerID, PROVIDER)
   assert.equal(critic.id, "claude-own-provider")
 })
@@ -170,6 +174,7 @@ test("selectComplementaryModel prefers a similarly priced critic", () => {
     cost: [{ input: 0.2, output: 0.4 }],
   })
   const critic = selectComplementaryModel(session, catalog)
+  assert.ok(critic)
   assert.equal(critic.id, "claude-sonnet-5-5")
 })
 
@@ -189,7 +194,7 @@ test("selectComplementaryModel skips disabled, non-chat, and tool-less models", 
     }),
     model(PROVIDER, "claude-good", { family: "claude", time: { released: 1 } }),
   ]
-  assert.equal(selectComplementaryModel(session, models).id, "claude-good")
+  assert.equal(selectComplementaryModel(session, models)!.id, "claude-good")
 })
 
 test("selectComplementaryModel prefers active models over deprecated ones of the same price", () => {
@@ -206,7 +211,7 @@ test("selectComplementaryModel prefers active models over deprecated ones of the
       cost: [{ input: 2, output: 8 }],
     }),
   ]
-  assert.equal(selectComplementaryModel(session, models).id, "claude-active")
+  assert.equal(selectComplementaryModel(session, models)!.id, "claude-active")
 })
 
 test("selectComplementaryModel returns undefined when no critic family is available", () => {
@@ -221,6 +226,7 @@ test("selectComplementaryModel accepts the API { data } wrapper", () => {
     { providerID: PROVIDER, id: "claude-sonnet-5-5" },
     { location: {}, data: catalog },
   )
+  assert.ok(critic)
   assert.equal(critic.providerID, PROVIDER)
   assert.equal(critic.id, "gpt-6.1-sol")
 })

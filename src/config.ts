@@ -1,4 +1,5 @@
-import { RUBBER_DUCK_AGENT_ID } from "./constants.js"
+import { RUBBER_DUCK_AGENT_ID } from "./constants"
+import type { ModelRef, ModelStrategy, RubberDuckConfig } from "./types"
 
 /**
  * Defaults mirror GitHub Copilot's rubber-duck defaults, with auto-invoke
@@ -7,7 +8,7 @@ import { RUBBER_DUCK_AGENT_ID } from "./constants.js"
  * - builtInAgents.rubberDuckAutoInvoke: true
  * - subagents.agents["rubber-duck"].model: "complementary"
  */
-export const DEFAULT_CONFIG = Object.freeze({
+export const DEFAULT_CONFIG: Readonly<RubberDuckConfig> = Object.freeze({
   enabled: true,
   subagentDisabled: false,
   autoInvoke: true,
@@ -18,13 +19,10 @@ export const DEFAULT_CONFIG = Object.freeze({
 /**
  * Parse an OpenCode model reference such as `anthropic/claude-sonnet-5-5#high`.
  * The provider is the segment before the first slash, so model ids may contain slashes.
- *
- * @param {unknown} value
- * @returns {{ providerID: string, id: string, variant?: string } | undefined}
  */
-export function parseModelRef(value) {
+export function parseModelRef(value: unknown): ModelRef | undefined {
   if (value && typeof value === "object") {
-    const record = /** @type {Record<string, unknown>} */ (value)
+    const record = value as Record<string, unknown>
     const providerID =
       typeof record.providerID === "string"
         ? record.providerID
@@ -47,6 +45,7 @@ export function parseModelRef(value) {
   const trimmed = value.trim()
   if (trimmed.length === 0) return undefined
   const [beforeVariant, ...variantParts] = trimmed.split("#")
+  if (beforeVariant === undefined) return undefined
   const variant = variantParts.length > 0 ? variantParts.join("#") : undefined
   const slash = beforeVariant.indexOf("/")
   if (slash <= 0 || slash === beforeVariant.length - 1) return undefined
@@ -56,13 +55,14 @@ export function parseModelRef(value) {
   return variant ? { providerID, id, variant } : { providerID, id }
 }
 
-/**
- * @param {unknown} value
- * @returns {boolean | undefined}
- */
-function asBoolean(value) {
+function asBoolean(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined
 }
+
+type NormalizedModelSetting =
+  | { ok: true; strategy: Exclude<ModelStrategy, "specific">; model?: undefined }
+  | { ok: true; strategy: "specific"; model: ModelRef }
+  | { ok: false; error: string }
 
 /**
  * Normalize plugin options. Both flat options and the nested Copilot settings shape are accepted:
@@ -86,27 +86,28 @@ function asBoolean(value) {
  *   }
  * }
  * ```
- *
- * @param {Record<string, any> | undefined | null} options
  */
-export function normalizeConfig(options) {
-  const opts = options && typeof options === "object" ? options : {}
-  const builtInAgents = opts.builtInAgents && typeof opts.builtInAgents === "object" ? opts.builtInAgents : {}
-  const subagents = opts.subagents && typeof opts.subagents === "object" ? opts.subagents : {}
+export function normalizeConfig(options?: Record<string, any> | null): RubberDuckConfig {
+  const opts: Record<string, any> = options && typeof options === "object" ? options : {}
+  const builtInAgents: Record<string, any> =
+    opts.builtInAgents && typeof opts.builtInAgents === "object" ? opts.builtInAgents : {}
+  const subagents: Record<string, any> =
+    opts.subagents && typeof opts.subagents === "object" ? opts.subagents : {}
 
   const enabled = asBoolean(opts.enabled) ?? asBoolean(builtInAgents.rubberDuck) ?? DEFAULT_CONFIG.enabled
 
   // Copilot has both a global auto-invoke default and a per-subagent override.
   // An explicit flat option is a shorthand that wins over both.
   const configuredAgent = subagents.agents?.[RUBBER_DUCK_AGENT_ID]
-  const agentOptions = configuredAgent && typeof configuredAgent === "object" ? configuredAgent : {}
+  const agentOptions: Record<string, any> =
+    configuredAgent && typeof configuredAgent === "object" ? configuredAgent : {}
   const autoInvoke =
     asBoolean(opts.autoInvoke) ??
     asBoolean(agentOptions.autoInvoke) ??
     asBoolean(builtInAgents.rubberDuckAutoInvoke) ??
     DEFAULT_CONFIG.autoInvoke
 
-  const disabledList = Array.isArray(subagents.disabledSubagents)
+  const disabledList: unknown[] = Array.isArray(subagents.disabledSubagents)
     ? subagents.disabledSubagents
     : Array.isArray(opts.disabledSubagents)
       ? opts.disabledSubagents
@@ -115,7 +116,7 @@ export function normalizeConfig(options) {
     opts.disabled === true ||
     disabledList.some((entry) => typeof entry === "string" && entry === RUBBER_DUCK_AGENT_ID)
 
-  let rawModel
+  let rawModel: unknown
   if (opts.model !== undefined) {
     rawModel = opts.model
   } else if (opts.modelStrategy !== undefined) {
@@ -138,13 +139,9 @@ export function normalizeConfig(options) {
   }
 }
 
-/**
- * @param {unknown} rawModel
- * @returns {{ ok: true, strategy: "complementary" | "inherit" | "specific", model?: { providerID: string, id: string, variant?: string } } | { ok: false, error: string }}
- */
-function normalizeModelSetting(rawModel) {
+function normalizeModelSetting(rawModel: unknown): NormalizedModelSetting {
   if (rawModel === undefined || rawModel === null) {
-    return { ok: true, strategy: DEFAULT_CONFIG.modelStrategy }
+    return { ok: true, strategy: DEFAULT_CONFIG.modelStrategy as Exclude<ModelStrategy, "specific"> }
   }
   if (typeof rawModel === "string") {
     const trimmed = rawModel.trim()
@@ -154,10 +151,13 @@ function normalizeModelSetting(rawModel) {
     if (trimmed === "inherit") return { ok: true, strategy: "inherit" }
     const parsed = parseModelRef(trimmed)
     if (parsed) return { ok: true, strategy: "specific", model: parsed }
-    return { ok: false, error: `expected "complementary", "inherit", "default", or "provider/model[#variant]", got ${JSON.stringify(rawModel)}` }
+    return {
+      ok: false,
+      error: `expected "complementary", "inherit", "default", or "provider/model[#variant]", got ${JSON.stringify(rawModel)}`,
+    }
   }
   if (typeof rawModel === "object") {
-    const record = /** @type {Record<string, unknown>} */ (rawModel)
+    const record = rawModel as Record<string, unknown>
     if (typeof record.strategy === "string") {
       const strategy = record.strategy.trim()
       if (strategy === "complementary" || strategy === "default") {
@@ -168,7 +168,7 @@ function normalizeModelSetting(rawModel) {
         const parsed = parseModelRef(record.model ?? record)
         return parsed
           ? { ok: true, strategy: "specific", model: parsed }
-          : { ok: false, error: "strategy \"specific\" requires a provider/model model reference" }
+          : { ok: false, error: 'strategy "specific" requires a provider/model model reference' }
       }
       return { ok: false, error: `unknown model strategy ${JSON.stringify(record.strategy)}` }
     }
@@ -179,12 +179,8 @@ function normalizeModelSetting(rawModel) {
   return { ok: false, error: `unsupported value ${JSON.stringify(rawModel)}` }
 }
 
-/**
- * Format a model ref for OpenCode's `subagent` tool `model` parameter.
- *
- * @param {{ providerID: string, id: string, variant?: string } | undefined} model
- */
-export function formatModelRef(model) {
+/** Format a model ref for OpenCode's `subagent` tool `model` parameter. */
+export function formatModelRef(model: ModelRef | undefined): string | undefined {
   if (!model) return undefined
   const base = `${model.providerID}/${model.id}`
   return model.variant ? `${base}#${model.variant}` : base
